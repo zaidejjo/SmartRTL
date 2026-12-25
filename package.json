@@ -2,7 +2,11 @@
   "name": "smart-rtl",
   "version": "1.0.0",
   "devDependencies": {
+    "@types/bun": "^1.5.0",
+    "@types/chrome": "^0.3.10",
+    "@types/node": "^26.6.12",
     "@vitejs/plugin-vue": "^5.0.0",
+    "typescript": "^7.1.2",
     "vite": "^5.1.0"
   },
   "description": "Dynamic RTL/LTR text direction fixer for AI web applications",

@@ -3,21 +3,24 @@
  * Extracted from content_script.js so it can be unit tested without a DOM.
  */
 
+import type { DirectionMode } from '../types/storage';
+import type { DirectionStyle } from '../types/content';
+
 export const ARABIC_REGEX = /\p{Script=Arabic}/u;
 
-const CODE_PATTERNS = [
+const CODE_PATTERNS: RegExp[] = [
   /\b(function|const|let|var|return|import|export|class|if|for|while|console\.log)\b/,
   /[{}()[\];=<>+\-*/!&|]/,
   /^[a-zA-Z0-9_\-]+\s*[:=]\s*/,
   /;$/
 ];
 
-export function containsArabic(text) {
+export function containsArabic(text: unknown): text is string {
   if (!text || typeof text !== 'string') return false;
   return ARABIC_REGEX.test(text);
 }
 
-export function isCodeSnippet(text) {
+export function isCodeSnippet(text: unknown): text is string {
   if (!text || typeof text !== 'string') return false;
   const trimmed = text.trim();
   let matches = 0;
@@ -30,14 +33,17 @@ export function isCodeSnippet(text) {
 /**
  * Compute the CSS direction styles to apply to an element.
  * Returns { direction, textAlign, dir } where dir is null when the attribute
- * should be removed, or undefined when the style should be reset to default.
+ * should be removed.
  *
- * @param {string} text - element text content
- * @param {string} mode - 'auto' | 'force-rtl' | 'force-ltr'
- * @param {boolean} isEnabled - master on/off
- * @param {boolean} isInput - textarea or contenteditable
+ * @param text - element text content
+ * @param mode - 'auto' | 'force-rtl' | 'force-ltr'
+ * @param isEnabled - master on/off
  */
-export function computeDirection(text, mode, isEnabled, isInput) {
+export function computeDirection(
+  text: string,
+  mode: DirectionMode,
+  isEnabled: boolean
+): DirectionStyle {
   // Disabled → reset to default
   if (!isEnabled) {
     return { direction: '', textAlign: '', dir: null };

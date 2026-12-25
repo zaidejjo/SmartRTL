@@ -58,19 +58,23 @@
   </div>
 </template>
 
-<script setup>
+<script setup lang="ts">
 import { ref, computed, onMounted } from 'vue';
 import { ArrowLeftRight, Code, Sun, Moon, Power } from 'lucide-vue-next';
+import type { DirectionMode, Theme } from '../types/storage';
+import type { SmartRTLStorage } from '../types/storage';
 
-const uiLang = ref('en');
-const theme = ref('dark');
-const isEnabled = ref(true);
+const uiLang = ref<'en' | 'ar'>('en');
+const theme = ref<Theme>('dark');
+const isEnabled = ref<boolean>(true);
 
 const themeClass = computed(() => {
   return theme.value === 'dark' ? 'theme-dark' : 'theme-light';
 });
 
-const dict = {
+type Dict = Record<'en' | 'ar', Record<string, string>>;
+
+const dict: Dict = {
   en: {
     extName: 'SmartRTL',
     extensionStatus: 'Status',
@@ -97,21 +101,23 @@ const dict = {
   }
 };
 
-function t(key) {
+function t(key: string): string {
   return dict[uiLang.value]?.[key] || dict['en'][key] || key;
 }
 
-const modes = [
+type Mode = { id: DirectionMode; labelKey: string };
+
+const modes: Mode[] = [
   { id: 'auto', labelKey: 'autoDetect' },
   { id: 'force-rtl', labelKey: 'forceRtl' },
   { id: 'force-ltr', labelKey: 'forceLtr' }
 ];
 
-const currentMode = ref('auto');
-const toastMessage = ref('');
-let toastTimeout = null;
+const currentMode = ref<DirectionMode>('auto');
+const toastMessage = ref<string>('');
+let toastTimeout: ReturnType<typeof setTimeout> | null = null;
 
-function showToast(msg) {
+function showToast(msg: string) {
   toastMessage.value = msg;
   if (toastTimeout) clearTimeout(toastTimeout);
   toastTimeout = setTimeout(() => {
@@ -121,17 +127,20 @@ function showToast(msg) {
 
 onMounted(() => {
   if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
-    chrome.storage.local.get(['smartRtlEnabled', 'smartRtlMode', 'smartRtlTheme'], (result) => {
-      if (result.smartRtlEnabled !== undefined) isEnabled.value = result.smartRtlEnabled;
-      if (result.smartRtlMode) currentMode.value = result.smartRtlMode;
-      if (result.smartRtlTheme) {
-        theme.value = result.smartRtlTheme;
-      } else {
-        if (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) {
-          theme.value = 'light';
+    chrome.storage.local.get(
+      ['smartRtlEnabled', 'smartRtlMode', 'smartRtlTheme'],
+      (result: SmartRTLStorage) => {
+        if (result.smartRtlEnabled !== undefined) isEnabled.value = result.smartRtlEnabled;
+        if (result.smartRtlMode) currentMode.value = result.smartRtlMode;
+        if (result.smartRtlTheme) {
+          theme.value = result.smartRtlTheme;
+        } else {
+          if (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) {
+            theme.value = 'light';
+          }
         }
       }
-    });
+    );
   }
 });
 
@@ -153,11 +162,11 @@ function toggleTheme() {
   }
 }
 
-function changeLanguage(lang) {
+function changeLanguage(lang: 'en' | 'ar') {
   uiLang.value = lang;
 }
 
-function selectMode(modeId) {
+function selectMode(modeId: DirectionMode) {
   if (!isEnabled.value) return;
   currentMode.value = modeId;
   if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
