@@ -10,7 +10,7 @@ export default defineConfig({
     rollupOptions: {
       input: {
         popup: resolve(__dirname, 'index.html'),
-        content_script: resolve(__dirname, 'src/content/content_script.js'),
+        content_script: resolve(__dirname, 'src/content/content_script.ts'),
         content_style: resolve(__dirname, 'src/content/content_style.css')
       },
       output: {
