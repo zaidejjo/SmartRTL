@@ -121,10 +121,9 @@ function showToast(msg) {
 
 onMounted(() => {
   if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
-    chrome.storage.local.get(['smartRtlEnabled', 'smartRtlMode', 'smartRtlLang', 'smartRtlTheme'], (result) => {
+    chrome.storage.local.get(['smartRtlEnabled', 'smartRtlMode', 'smartRtlTheme'], (result) => {
       if (result.smartRtlEnabled !== undefined) isEnabled.value = result.smartRtlEnabled;
       if (result.smartRtlMode) currentMode.value = result.smartRtlMode;
-      if (result.smartRtlLang) uiLang.value = result.smartRtlLang;
       if (result.smartRtlTheme) {
         theme.value = result.smartRtlTheme;
       } else {
@@ -156,9 +155,6 @@ function toggleTheme() {
 
 function changeLanguage(lang) {
   uiLang.value = lang;
-  if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
-    chrome.storage.local.set({ smartRtlLang: lang });
-  }
 }
 
 function selectMode(modeId) {

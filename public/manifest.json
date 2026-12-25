@@ -5,16 +5,13 @@
   "description": "__MSG_extDescription__",
   "default_locale": "en",
   "permissions": [
-    "storage",
-    "activeTab"
+    "storage"
   ],
   "host_permissions": [
     "*://*.gemini.google.com/*",
     "*://*.claude.ai/*",
     "*://*.chat.deepseek.com/*",
-    "*://*.chatgpt.com/*",
-    "http://*/*",
-    "https://*/*"
+    "*://*.chatgpt.com/*"
   ],
   "action": {
     "default_popup": "index.html",
@@ -38,9 +35,7 @@
         "*://*.gemini.google.com/*",
         "*://*.claude.ai/*",
         "*://*.chat.deepseek.com/*",
-        "*://*.chatgpt.com/*",
-        "http://*/*",
-        "https://*/*"
+        "*://*.chatgpt.com/*"
       ],
       "js": ["content_script.js"],
       "css": ["content_style.css"],

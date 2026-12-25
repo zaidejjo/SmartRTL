@@ -10,7 +10,7 @@
   let isEnabled = true;
   const ARABIC_REGEX = /\p{Script=Arabic}/u;
 
-  const LEAF_TEXT_SELECTOR = 'p, li, h1, h2, h3, h4, h5, h6, textarea, [contenteditable="true"]';
+  const LEAF_TEXT_SELECTOR = 'p, li, h1, h2, h3, h4, h5, h6, div, span, section, article, textarea, [contenteditable="true"]';
   const EXCLUDE_SELECTOR = 'pre, code, kbd, samp, button, svg, img, [role="button"], [class*="button"], [class*="icon"]';
 
   function isCodeSnippet(text) {
@@ -53,7 +53,7 @@
       return;
     }
 
-    const text = isInput ? (el.value || el.innerText || '') : (el.innerText || el.textContent || '');
+    const text = isInput ? (el.value || el.textContent || '') : (el.textContent || '');
 
     if (isCodeSnippet(text)) {
       el.style.direction = 'ltr';
@@ -76,11 +76,9 @@
         el.style.textAlign = 'right';
         if (isInput) el.setAttribute('dir', 'rtl');
       } else {
-        if (el.style.direction === 'rtl') {
-          el.style.direction = '';
-          el.style.textAlign = '';
-          if (isInput) el.removeAttribute('dir');
-        }
+        el.style.direction = 'ltr';
+        el.style.textAlign = 'left';
+        if (isInput) el.setAttribute('dir', 'ltr');
       }
     }
   }
@@ -147,7 +145,6 @@
     if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
       chrome.storage.local.get(['smartRtlEnabled', 'smartRtlMode'], (result) => {
         if (result.smartRtlEnabled !== undefined) {
-          isEnabled.value = result.smartRtlEnabled;
           isEnabled = result.smartRtlEnabled;
         }
         if (result.smartRtlMode) {
