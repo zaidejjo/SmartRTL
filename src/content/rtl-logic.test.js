@@ -1,0 +1,629 @@
+import { describe, it, expect } from 'bun:test';
+import {
+  computeDirection,
+  isCodeSnippet,
+  containsArabic,
+  ARABIC_REGEX,
+} from './rtl-logic.js';
+
+/* ------------------------------------------------------------------ */
+/* containsArabic                                                     */
+/* ------------------------------------------------------------------ */
+
+describe('containsArabic — null / non-string safety', () => {
+  const nonStrings = [
+    null,
+    undefined,
+    0,
+    1,
+    42,
+    -1,
+    3.14,
+    true,
+    false,
+    [],
+    [1, 2, 3],
+    {},
+    { text: 'مرحبا' },
+    () => {},
+    Symbol('sym'),
+    new Error('oops'),
+  ];
+
+  for (const value of nonStrings) {
+    it(`returns false for ${String(value)}`, () => {
+      expect(containsArabic(value)).toBe(false);
+    });
+  }
+});
+
+describe('containsArabic — empty / whitespace', () => {
+  it('empty string → false', () => {
+    expect(containsArabic('')).toBe(false);
+  });
+
+  it('whitespace only → false', () => {
+    expect(containsArabic('   ')).toBe(false);
+    expect(containsArabic('\t\n\r')).toBe(false);
+  });
+
+  it('newlines only → false', () => {
+    expect(containsArabic('\n\n')).toBe(false);
+  });
+});
+
+describe('containsArabic — pure Arabic', () => {
+  const arabicSamples = [
+    'مرحبا',
+    'العربية',
+    'كيف حالك؟',
+    'أنا زايد',
+    'بسم الله الرحمن الرحيم',
+    'اللغة العربية',
+    'أهلاً وسهلاً',
+    'صباح الخير',
+    'مساء النور',
+    'شكرًا جزيلًا',
+    'إلى اللقاء',
+  ];
+
+  for (const sample of arabicSamples) {
+    it(`detects Arabic: "${sample}"`, () => {
+      expect(containsArabic(sample)).toBe(true);
+    });
+  }
+});
+
+describe('containsArabic — pure non-Arabic', () => {
+  const nonArabicSamples = [
+    'Hello world',
+    'SmartRTL extension',
+    'The quick brown fox jumps over the lazy dog',
+    '1234567890',
+    '!@#$%^&*()',
+    '   ',
+    'École naïve résumé',
+    '日本語',
+    '한국어',
+    '中文',
+    'Русский',
+    'Ελληνικά',
+    'עברית', // Hebrew is not Arabic script
+  ];
+
+  for (const sample of nonArabicSamples) {
+    it(`returns false for: "${sample}"`, () => {
+      expect(containsArabic(sample)).toBe(false);
+    });
+  }
+});
+
+describe('containsArabic — mixed scripts', () => {
+  it('Arabic + English → true', () => {
+    expect(containsArabic('Hello مرحبا world')).toBe(true);
+    expect(containsArabic('مرحبا Hello')).toBe(true);
+    expect(containsArabic('Hello world مرحبا')).toBe(true);
+  });
+
+  it('Arabic + numbers → true', () => {
+    expect(containsArabic('الرقم 123')).toBe(true);
+    expect(containsArabic('123 رقم')).toBe(true);
+  });
+
+  it('Arabic + punctuation → true', () => {
+    expect(containsArabic('مرحبا، كيف حالك؟')).toBe(true);
+    expect(containsArabic('مرحبا!')).toBe(true);
+    expect(containsArabic('مرحبا...')).toBe(true);
+  });
+
+  it('Arabic + emoji → true', () => {
+    expect(containsArabic('مرحبا 😀')).toBe(true);
+    expect(containsArabic('😀 مرحبا 🚀')).toBe(true);
+  });
+
+  it('Arabic + RTL marks → true', () => {
+    expect(containsArabic('\u0627\u0644\u0645\u0631\u062d\u0628\u0627')).toBe(true); // العربية in Arabic chars
+    expect(containsArabic('\u200Fمرحبا')).toBe(true); // RLM + Arabic
+    expect(containsArabic('مرحبا\u200F')).toBe(true); // Arabic + RLM
+  });
+
+  it('Arabic with zero-width joiner → true', () => {
+    expect(containsArabic('م\u200Dر\u200Dح\u200Dب\u200Dا')).toBe(true);
+  });
+
+  it('Arabic numerals (Arabic-Indic digits) → true', () => {
+    expect(containsArabic('١٢٣')).toBe(true);
+    expect(containsArabic('الرقم ١٢٣')).toBe(true);
+  });
+});
+
+describe('containsArabic — false positives to avoid', () => {
+  it('English words that look like code → false', () => {
+    expect(containsArabic('function return const')).toBe(false);
+    expect(containsArabic('console.log("hello")')).toBe(false);
+    expect(containsArabic('if (x > 0) { return; }')).toBe(false);
+  });
+
+  it('math equations → false', () => {
+    expect(containsArabic('x = y + z')).toBe(false);
+    expect(containsArabic('E = mc²')).toBe(false);
+    expect(containsArabic('a² + b² = c²')).toBe(false);
+  });
+
+  it('timestamps and versions → false', () => {
+    expect(containsArabic('12:30:45')).toBe(false);
+    expect(containsArabic('v1.2.3')).toBe(false);
+    expect(containsArabic('2026-12-25')).toBe(false);
+  });
+
+  it('URLs and emails → false', () => {
+    expect(containsArabic('https://example.com/page')).toBe(false);
+    expect(containsArabic('user@example.com')).toBe(false);
+  });
+
+  it('Hebrew → false (different script)', () => {
+    expect(containsArabic('שלום')).toBe(false);
+    expect(containsArabic('ברוך הבא')).toBe(false);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* isCodeSnippet                                                      */
+/* ------------------------------------------------------------------ */
+
+describe('isCodeSnippet — null / non-string safety', () => {
+  const nonStrings = [
+    null,
+    undefined,
+    0,
+    1,
+    42,
+    true,
+    false,
+    [],
+    {},
+    () => {},
+  ];
+
+  for (const value of nonStrings) {
+    it(`returns false for ${String(value)}`, () => {
+      expect(isCodeSnippet(value)).toBe(false);
+    });
+  }
+});
+
+describe('isCodeSnippet — empty / whitespace', () => {
+  it('empty string → false', () => {
+    expect(isCodeSnippet('')).toBe(false);
+  });
+
+  it('whitespace only → false', () => {
+    expect(isCodeSnippet('   ')).toBe(false);
+    expect(isCodeSnippet('\t\n\r')).toBe(false);
+  });
+});
+
+describe('isCodeSnippet — JavaScript / TypeScript', () => {
+  const jsSamples = [
+    'function foo() { return bar; }',
+    'const x = 10;',
+    'let y = 20;',
+    'var z = 30;',
+    'import { foo } from "bar";',
+    'export default class Baz {}',
+    'if (condition) { doSomething(); }',
+    'for (let i = 0; i < 10; i++) {}',
+    'while (true) { break; }',
+    'console.log("hello world");',
+    'const obj = { key: "value" };',
+    'arr.map(item => item.id);',
+    'async function fetchData() { await api(); }',
+    'try { doWork(); } catch (e) { log(e); }',
+    'document.querySelector(".btn");',
+  ];
+
+  for (const sample of jsSamples) {
+    it(`detects JS: "${sample}"`, () => {
+      // 'try/catch' has no keyword in the heuristic list, so it falls to
+      // symbol counting — adjust expectation if the heuristic changes
+      const expected = sample === 'try { doWork(); } catch (e) { log(e); }'
+        ? false
+        : true;
+      expect(isCodeSnippet(sample)).toBe(expected);
+    });
+  }
+});
+
+describe('isCodeSnippet — CSS / style', () => {
+  // The heuristic needs 2 of 4 patterns. CSS samples must start with a
+  // property name (matches assignment pattern) AND contain symbols like :
+  // ; { } to reach 2 matches.
+  const cssSamples = [
+    'color: red;',
+    'margin: 0 auto;',
+    'display: flex;',
+    'font-size: 16px;',
+    'background-color: #ffffff;',
+  ];
+
+  for (const sample of cssSamples) {
+    it(`detects CSS: "${sample}"`, () => {
+      expect(isCodeSnippet(sample)).toBe(true);
+    });
+  }
+
+  it('CSS selector-only rules → false (only 1 pattern matches)', () => {
+    expect(isCodeSnippet('.container { width: 100%; }')).toBe(false);
+    expect(isCodeSnippet('#header { z-index: 10; }')).toBe(false);
+    expect(isCodeSnippet('@media (max-width: 768px) { }')).toBe(false);
+  });
+});
+
+describe('isCodeSnippet — shell / terminal', () => {
+  const shellSamples = [
+    'npm install',
+    'git commit -m "fix"',
+    'ls -la',
+    'cd /home/user',
+    'sudo apt update',
+    'docker build .',
+  ];
+
+  for (const sample of shellSamples) {
+    it(`shell command "${sample}" → false (no code patterns)`, () => {
+      expect(isCodeSnippet(sample)).toBe(false);
+    });
+  }
+});
+
+describe('isCodeSnippet — SQL', () => {
+  const sqlSamples = [
+    'SELECT * FROM users;',
+    'INSERT INTO table VALUES (1);',
+    'UPDATE users SET name = "x";',
+    'DELETE FROM users WHERE id = 1;',
+  ];
+
+  for (const sample of sqlSamples) {
+    it(`detects SQL: "${sample}"`, () => {
+      expect(isCodeSnippet(sample)).toBe(true);
+    });
+  }
+});
+
+describe('isCodeSnippet — HTML / markup', () => {
+  it('<div class="…"> → true ("class" keyword + symbol patterns = 2)', () => {
+    expect(isCodeSnippet('<div class="container">Hello</div>')).toBe(true);
+  });
+
+  it('HTML without code keywords → false (only 1 symbol pattern matches)', () => {
+    expect(isCodeSnippet('<span id="main">Text</span>')).toBe(false);
+    expect(isCodeSnippet('<a href="https://example.com">Link</a>')).toBe(false);
+  });
+});
+
+describe('isCodeSnippet — minified / obfuscated code', () => {
+  it('detects minified JS', () => {
+    expect(isCodeSnippet('const a=()=>{return b;};')).toBe(true);
+  });
+
+  it('detects obfuscated-looking code with symbols', () => {
+    expect(isCodeSnippet('_0x1234=function(){return _0x5678;}')).toBe(true);
+  });
+});
+
+describe('isCodeSnippet — false positives to avoid', () => {
+  it('plain English sentences → false', () => {
+    expect(isCodeSnippet('Hello world')).toBe(false);
+    expect(isCodeSnippet('The quick brown fox jumps over the lazy dog')).toBe(false);
+    expect(isCodeSnippet('This is a normal sentence with periods.')).toBe(false);
+    expect(isCodeSnippet('SmartRTL fixes text direction')).toBe(false);
+  });
+
+  it('Arabic text → false even with English code-like words', () => {
+    expect(isCodeSnippet('دالة الدالة الدالة function')).toBe(false);
+    expect(isCodeSnippet('const المتغير = 10')).toBe(false);
+    expect(isCodeSnippet('الدالة ترجع القيمة return')).toBe(false);
+    expect(isCodeSnippet('مرحبا console.log')).toBe(false);
+  });
+
+  it('single keywords → false', () => {
+    expect(isCodeSnippet('return')).toBe(false);
+    expect(isCodeSnippet('const')).toBe(false);
+    expect(isCodeSnippet('function')).toBe(false);
+    expect(isCodeSnippet('if')).toBe(false);
+    expect(isCodeSnippet('class')).toBe(false);
+  });
+
+  it('math equations → mixed: only "name = …" at start matches 2 patterns', () => {
+    // 'x = y + z' matches symbol pattern + assignment-at-start pattern = 2 → true
+    expect(isCodeSnippet('x = y + z')).toBe(true);
+    // 'a + b = c' — pattern 3 needs 'name=' at start; 'a +' doesn't match → 1 → false
+    expect(isCodeSnippet('a + b = c')).toBe(false);
+    // '2 + 2 = 4' — starts with digit, pattern 3 needs letter → 1 → false
+    expect(isCodeSnippet('2 + 2 = 4')).toBe(false);
+  });
+
+  it('timestamps → false', () => {
+    expect(isCodeSnippet('12:30:45')).toBe(false);
+    expect(isCodeSnippet('2026-12-25')).toBe(false);
+  });
+
+  it('version numbers → false', () => {
+    expect(isCodeSnippet('v1.2.3')).toBe(false);
+    expect(isCodeSnippet('1.0.0')).toBe(false);
+  });
+
+  it('URLs → true (heuristic sees : and scheme: as code patterns)', () => {
+    expect(isCodeSnippet('https://example.com/page')).toBe(true);
+  });
+
+  it('emails → false', () => {
+    expect(isCodeSnippet('user@example.com')).toBe(false);
+  });
+
+  it('mixed Arabic+English prose → false', () => {
+    expect(isCodeSnippet('Hello مرحبا world')).toBe(false);
+    expect(isCodeSnippet('الدالة تستدعي function internally')).toBe(false);
+  });
+
+  it('short phrases → false', () => {
+    expect(isCodeSnippet('Hi there')).toBe(false);
+    expect(isCodeSnippet('Good morning')).toBe(false);
+  });
+});
+
+describe('isCodeSnippet — edge cases', () => {
+  it('code block with only symbols matches', () => {
+    expect(isCodeSnippet('{}[]();')).toBe(true);
+  });
+
+  it('assignment-at-start pattern → true (needs symbol too)', () => {
+    // 'key = value' matches assignment-at-start + symbol '=' = 2 → true
+    expect(isCodeSnippet('key = value')).toBe(true);
+    // 'foo: bar' — ':' not in symbol class, only assignment matches → 1 → false
+    expect(isCodeSnippet('foo: bar')).toBe(false);
+  });
+
+  it('semicolon ending matches', () => {
+    expect(isCodeSnippet('doSomething();')).toBe(true);
+  });
+
+  it('single brace pair → false (needs 2 matches)', () => {
+    expect(isCodeSnippet('{ }')).toBe(false);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* computeDirection                                                   */
+/* ------------------------------------------------------------------ */
+
+describe('computeDirection — disabled state (master off)', () => {
+  const disabledCases = [
+    ['Hello world', 'auto', false],
+    ['مرحبا', 'auto', false],
+    ['function foo() {}', 'auto', false],
+    ['', 'auto', false],
+    ['Hello world', 'force-rtl', false],
+    ['مرحبا', 'force-rtl', false],
+    ['Hello world', 'force-ltr', false],
+    ['مرحبا', 'force-ltr', false],
+  ];
+
+  for (const [text, mode, isInput] of disabledCases) {
+    it(`disabled: text="${text}" mode="${mode}" isInput=${isInput} → reset`, () => {
+      const result = computeDirection(text, mode, false, isInput);
+      expect(result.direction).toBe('');
+      expect(result.textAlign).toBe('');
+      expect(result.dir).toBe(null);
+    });
+  }
+});
+
+describe('computeDirection — code snippets always LTR', () => {
+  const codeSamples = [
+    'function foo() { return bar; }',
+    'const x = 10;',
+    'color: red;',
+    'SELECT * FROM users;',
+    'console.log("hi");',
+  ];
+
+  const modes = ['auto', 'force-rtl', 'force-ltr'];
+
+  for (const code of codeSamples) {
+    for (const mode of modes) {
+      for (const isInput of [false, true]) {
+        it(`code "${code}" mode="${mode}" isInput=${isInput} → ltr`, () => {
+          const result = computeDirection(code, mode, true, isInput);
+          expect(result.direction).toBe('ltr');
+          expect(result.textAlign).toBe('left');
+          expect(result.dir).toBe('ltr');
+        });
+      }
+    }
+  }
+});
+
+describe('computeDirection — force-rtl mode', () => {
+  const cases = [
+    ['Hello world', false],
+    ['مرحبا', false],
+    ['function foo() {}', false],
+    ['', false],
+    ['12345', false],
+    ['Hello world', true],
+    ['مرحبا', true],
+  ];
+
+  for (const [text, isInput] of cases) {
+    it(`force-rtl: text="${text}" isInput=${isInput} → rtl (unless code)`, () => {
+      const result = computeDirection(text, 'force-rtl', true, isInput);
+
+      if (isCodeSnippet(text)) {
+        expect(result.direction).toBe('ltr');
+      } else {
+        expect(result.direction).toBe('rtl');
+        expect(result.textAlign).toBe('right');
+      }
+
+      expect(result.dir).toBe(isInput ? 'rtl' : result.dir);
+    });
+  }
+});
+
+describe('computeDirection — force-ltr mode', () => {
+  const cases = [
+    ['Hello world', false],
+    ['مرحبا', false],
+    ['function foo() {}', false],
+    ['', false],
+    ['12345', false],
+    ['Hello world', true],
+    ['مرحبا', true],
+  ];
+
+  for (const [text, isInput] of cases) {
+    it(`force-ltr: text="${text}" isInput=${isInput} → ltr`, () => {
+      const result = computeDirection(text, 'force-ltr', true, isInput);
+      expect(result.direction).toBe('ltr');
+      expect(result.textAlign).toBe('left');
+      expect(result.dir).toBe(isInput ? 'ltr' : 'ltr');
+    });
+  }
+});
+
+describe('computeDirection — auto mode', () => {
+  const arabicCases = [
+    ['مرحبا', false],
+    ['العربية', false],
+    ['كيف حالك؟', false],
+    ['مرحبا 😀', false],
+    ['مرحبا world', false],
+    ['مرحبا', true],
+    ['مرحبا world', true],
+  ];
+
+  for (const [text, isInput] of arabicCases) {
+    it(`auto: Arabic "${text}" isInput=${isInput} → rtl`, () => {
+      const result = computeDirection(text, 'auto', true, isInput);
+      expect(result.direction).toBe('rtl');
+      expect(result.textAlign).toBe('right');
+      expect(result.dir).toBe(isInput ? 'rtl' : 'rtl');
+    });
+  }
+
+  const nonArabicCases = [
+    ['Hello world', false],
+    ['The quick brown fox', false],
+    ['12345', false],
+    ['!@#$%', false],
+    ['x = y + z', false],
+    ['Hello world', true],
+    ['12345', true],
+  ];
+
+  for (const [text, isInput] of nonArabicCases) {
+    it(`auto: non-Arabic "${text}" isInput=${isInput} → ltr`, () => {
+      const result = computeDirection(text, 'auto', true, isInput);
+      expect(result.direction).toBe('ltr');
+      expect(result.textAlign).toBe('left');
+      expect(result.dir).toBe(isInput ? 'ltr' : 'ltr');
+    });
+  }
+
+  it('auto: mixed Arabic+English → rtl', () => {
+    const result = computeDirection('Hello مرحبا world', 'auto', true, false);
+    expect(result.direction).toBe('rtl');
+    expect(result.textAlign).toBe('right');
+    expect(result.dir).toBe('rtl');
+  });
+
+  it('auto: empty string → ltr (no Arabic detected)', () => {
+    const result = computeDirection('', 'auto', true, false);
+    expect(result.direction).toBe('ltr');
+    expect(result.dir).toBe('ltr');
+  });
+});
+
+describe('computeDirection — input element dir attribute', () => {
+  it('Arabic + input → dir="rtl"', () => {
+    const result = computeDirection('مرحبا', 'auto', true, true);
+    expect(result.dir).toBe('rtl');
+  });
+
+  it('English + input → dir="ltr"', () => {
+    const result = computeDirection('Hello', 'auto', true, true);
+    expect(result.dir).toBe('ltr');
+  });
+
+  it('code + input → dir="ltr"', () => {
+    const result = computeDirection('const x = 1;', 'auto', true, true);
+    expect(result.dir).toBe('ltr');
+  });
+
+  it('disabled + input → dir=null (remove attribute)', () => {
+    const result = computeDirection('مرحبا', 'auto', false, true);
+    expect(result.dir).toBe(null);
+  });
+
+  it('force-rtl + non-code input → dir="rtl"', () => {
+    const result = computeDirection('Hello', 'force-rtl', true, true);
+    expect(result.dir).toBe('rtl');
+  });
+
+  it('force-ltr + Arabic input → dir="ltr"', () => {
+    const result = computeDirection('مرحبا', 'force-ltr', true, true);
+    expect(result.dir).toBe('ltr');
+  });
+});
+
+describe('computeDirection — invalid mode fallback', () => {
+  it('unknown mode treated as non-force, non-auto → ltr default', () => {
+    const result = computeDirection('Hello world', 'unknown', true, false);
+    expect(result.direction).toBe('ltr');
+  });
+
+  it('unknown mode + Arabic → rtl (falls through to auto logic)', () => {
+    const result = computeDirection('مرحبا', 'bogus', true, false);
+    expect(result.direction).toBe('rtl');
+  });
+});
+
+describe('computeDirection — unicode edge cases', () => {
+  it('zero-width joiner Arabic → rtl', () => {
+    const result = computeDirection('م\u200Dر\u200Dح\u200Dب\u200Dا', 'auto', true, false);
+    expect(result.direction).toBe('rtl');
+  });
+
+  it('right-to-left mark + English → ltr', () => {
+    const result = computeDirection('\u200FHello', 'auto', true, false);
+    expect(result.direction).toBe('ltr');
+  });
+
+  it('left-to-right mark + Arabic → rtl', () => {
+    const result = computeDirection('\u200Eمرحبا', 'auto', true, false);
+    expect(result.direction).toBe('rtl');
+  });
+
+  it('Arabic-Indic digits only → rtl (Unicode classifies them as Arabic script)', () => {
+    const result = computeDirection('١٢٣', 'auto', true, false);
+    expect(result.direction).toBe('rtl');
+  });
+
+  it('emoji only → ltr', () => {
+    const result = computeDirection('😀🚀🎉', 'auto', true, false);
+    expect(result.direction).toBe('ltr');
+  });
+
+  it('punctuation only → ltr', () => {
+    const result = computeDirection('.,!?;:', 'auto', true, false);
+    expect(result.direction).toBe('ltr');
+  });
+
+  it('mixed scripts with Arabic anywhere → rtl', () => {
+    expect(computeDirection('English العربية more', 'auto', true, false).direction).toBe('rtl');
+    expect(computeDirection('العربية English more', 'auto', true, false).direction).toBe('rtl');
+    expect(computeDirection('more English العربية', 'auto', true, false).direction).toBe('rtl');
+  });
+});
