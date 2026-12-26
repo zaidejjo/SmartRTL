@@ -92,3 +92,15 @@ test('ratio rule: English-dominant mixed text stays LTR', async ({ page }) => {
   const el = page.locator('.msg-english');
   await expect(el).toHaveCSS('direction', 'ltr');
 });
+
+test('dir=auto semantics: Arabic-led line with English words is RTL', async ({ page }) => {
+  await page.goto(FIXTURE);
+  await expect(page.locator('.msg-arabic-led')).toHaveCSS('direction', 'rtl');
+  await expect(page.locator('.msg-arabic-led')).toHaveCSS('text-align', 'right');
+});
+
+test('dir=auto semantics: digit-heavy math line with Arabic tail stays LTR', async ({ page }) => {
+  await page.goto(FIXTURE);
+  await expect(page.locator('.msg-math')).toHaveCSS('direction', 'ltr');
+  await expect(page.locator('.msg-math')).toHaveCSS('text-align', 'left');
+});

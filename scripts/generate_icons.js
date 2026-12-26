@@ -13,7 +13,7 @@ function createPNG(size, primaryColor, textColor) {
     rawData[rowOffset] = 0; // Filter type 0 (None)
     for (let x = 0; x < width; x++) {
       const pixelOffset = rowOffset + 1 + x * 4;
-      
+
       // Draw rounded rect background
       const radius = Math.floor(size * 0.2);
       const isCorner = (x < radius || x >= width - radius) && (y < radius || y >= height - radius);
@@ -26,20 +26,23 @@ function createPNG(size, primaryColor, textColor) {
       }
 
       // Draw text "RTL" or symbol arrows in center
-      const inArrow = (y >= Math.floor(height * 0.35) && y <= Math.floor(height * 0.65)) &&
-                      (x >= Math.floor(width * 0.2) && x <= Math.floor(width * 0.8));
+      const inArrow =
+        y >= Math.floor(height * 0.35) &&
+        y <= Math.floor(height * 0.65) &&
+        x >= Math.floor(width * 0.2) &&
+        x <= Math.floor(width * 0.8);
 
       if (inBackground) {
         if (inArrow && size >= 32) {
-          rawData[pixelOffset] = textColor[0];     // R
+          rawData[pixelOffset] = textColor[0]; // R
           rawData[pixelOffset + 1] = textColor[1]; // G
           rawData[pixelOffset + 2] = textColor[2]; // B
-          rawData[pixelOffset + 3] = 255;          // A
+          rawData[pixelOffset + 3] = 255; // A
         } else {
-          rawData[pixelOffset] = primaryColor[0];     // R
+          rawData[pixelOffset] = primaryColor[0]; // R
           rawData[pixelOffset + 1] = primaryColor[1]; // G
           rawData[pixelOffset + 2] = primaryColor[2]; // B
-          rawData[pixelOffset + 3] = 255;             // A
+          rawData[pixelOffset + 3] = 255; // A
         }
       } else {
         rawData[pixelOffset] = 0;
@@ -80,7 +83,7 @@ function createPNG(size, primaryColor, textColor) {
   }
 
   const header = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
-  
+
   const ihdr = Buffer.alloc(13);
   ihdr.writeUInt32BE(width, 0);
   ihdr.writeUInt32BE(height, 4);
@@ -106,7 +109,7 @@ if (!fs.existsSync(iconsDir)) {
 const primary = [79, 70, 229];
 const text = [255, 255, 255];
 
-[16, 48, 128].forEach(size => {
+[16, 48, 128].forEach((size) => {
   const iconBuffer = createPNG(size, primary, text);
   fs.writeFileSync(path.join(iconsDir, `icon${size}.png`), iconBuffer);
   console.log(`Generated icon${size}.png`);

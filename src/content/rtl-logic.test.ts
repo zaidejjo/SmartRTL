@@ -235,6 +235,39 @@ describe('isArabicDominant — ratio-based auto-mode decision', () => {
   });
 });
 
+describe('isArabicDominant — first-strong-character rule (dir=auto semantics)', () => {
+  // Real cases from a DeepSeek chat where the old letters-only ratio failed.
+
+  it('Arabic-led line with long English words → true (was wrongly LTR at 29%)', () => {
+    expect(isArabicDominant('إصلاح Quickshell وKitty')).toBe(true);
+    expect(isArabicDominant('تحذير prebuild-install')).toBe(true);
+    expect(isArabicDominant('حل خطأ PathCompleter')).toBe(true);
+  });
+
+  it('digit-heavy math line with Arabic tail → false (was wrongly RTL)', () => {
+    const line = '> x^30 - 30*x^29 + 435*x^28 - 4060*x^27 + 27405*x^26 - 1. x = 0.49238 لا حلول';
+    expect(isArabicDominant(line)).toBe(false);
+  });
+
+  it('terminal output line with Arabic tail → false', () => {
+    expect(isArabicDominant('./target/release/sms\nSmart Math Solver v8.0 جاهز')).toBe(false);
+  });
+
+  it('Latin-led paragraph that is mostly Arabic → true (ratio fallback)', () => {
+    // starts with an English word but ~90% Arabic letters
+    expect(isArabicDominant('TL;DR: الخلاصة هي أن المشروع جاهز تماماً اليوم')).toBe(true);
+  });
+
+  it('English-led sentence with a short Arabic word stays LTR', () => {
+    expect(isArabicDominant('Use مرحبا sparingly here')).toBe(false);
+  });
+
+  it('Arabic-Indic digits are not strong characters (pure ١٢٣ → false)', () => {
+    expect(isArabicDominant('١٢٣')).toBe(false);
+    expect(isArabicDominant('الرقم ١٢٣')).toBe(true); // Arabic letter leads
+  });
+});
+
 describe('isCodeSnippet — null / non-string safety', () => {
   const nonStrings = [null, undefined, 0, 1, 42, true, false, [], {}, () => {}];
 
