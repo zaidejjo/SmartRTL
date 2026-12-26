@@ -41,6 +41,14 @@ function applyDirection(el: Element, style: DirectionStyle, isInput: boolean) {
   }
 }
 
+function hasDirectText(el: Element): boolean {
+  for (let i = 0; i < el.childNodes.length; i++) {
+    const n = el.childNodes[i];
+    if (n.nodeType === Node.TEXT_NODE && (n.textContent || '').trim() !== '') return true;
+  }
+  return false;
+}
+
 function processElement(el: Element) {
   if (!el || el.nodeType !== Node.ELEMENT_NODE) return;
   // Contenteditable editors (ProseMirror/Quill) handle bidi natively per
@@ -52,6 +60,12 @@ function processElement(el: Element) {
   if (isExcluded(el)) return;
 
   const isInput = el.tagName === 'TEXTAREA';
+  // Only style leaf text holders: a container (sidebar, app shell) whose
+  // nested text merely CONTAINS Arabic must not flip entire layouts.
+  // shortcut: a re-render that moves direct text into a child can leave a
+  // stale inline style; harmless until a full rescan.
+  if (!isInput && !hasDirectText(el)) return;
+
   const text = isInput
     ? (el as HTMLTextAreaElement).value || ''
     : (el as HTMLElement).textContent || '';
@@ -75,11 +89,12 @@ const observer = new MutationObserver((mutations: MutationRecord[]) => {
     if (mut.type === 'characterData' && mut.target && mut.target.parentNode) {
       // Walk up to the nearest processable ancestor: streaming text often lands
       // inside strong/mark/td/a which are not in LEAF_TEXT_SELECTOR (verified:
-      // 42/137 text nodes on a real Google AI response).
+      // 42/137 text nodes on a real Google AI response). Continue past
+      // selector matches without direct text — those are containers.
       let el: Element | null = mut.target.parentNode as Element | null;
       for (let i = 0; el && i < 5; i++) {
         if (el.nodeType !== Node.ELEMENT_NODE) break;
-        if (el.matches(LEAF_TEXT_SELECTOR)) {
+        if (el.matches(LEAF_TEXT_SELECTOR) && hasDirectText(el)) {
           processElement(el);
           break;
         }
