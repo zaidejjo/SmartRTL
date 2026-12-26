@@ -69,3 +69,26 @@ export function computeDirection(
 
   return { direction: 'ltr', textAlign: 'left', dir: 'ltr' };
 }
+
+/**
+ * Decide whether the extension may run on this page.
+ * Google rule (verified live 2026-12-25): AI Mode is `google.com/search?...&udm=50`;
+ * regular search has no `udm=50`. The "AI Mode conversation" h1 on regular
+ * search is a hidden 0×0 screen-reader artifact (class bNg8Rb), not content.
+ */
+export function computePageAllowed(
+  hostname: string,
+  pathname: string,
+  search: string
+): boolean {
+  const isGoogle =
+    hostname === 'google.com' ||
+    hostname === 'www.google.com' ||
+    hostname.endsWith('.google.com');
+  if (!isGoogle) return true; // non-Google hosts: always allowed
+  if (hostname === 'gemini.google.com') return true; // Gemini app: always allowed
+  // Other google.com pages (mail, drive, docs, maps...): blocked,
+  // except search results in AI Mode.
+  if (pathname !== '/search') return false;
+  return new URLSearchParams(search).get('udm') === '50';
+}

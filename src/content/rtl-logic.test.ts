@@ -3,6 +3,7 @@ import {
   computeDirection,
   isCodeSnippet,
   containsArabic,
+  computePageAllowed,
 } from './rtl-logic';
 import type { DirectionMode } from '../types/storage';
 
@@ -618,5 +619,61 @@ describe('computeDirection — unicode edge cases', () => {
     expect(computeDirection('English العربية more', 'auto', true).direction).toBe('rtl');
     expect(computeDirection('العربية English more', 'auto', true).direction).toBe('rtl');
     expect(computeDirection('more English العربية', 'auto', true).direction).toBe('rtl');
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* computePageAllowed                                                  */
+/* ------------------------------------------------------------------ */
+
+describe('computePageAllowed — non-Google hosts', () => {
+  const allowed = [
+    ['claude.ai', '/new', ''],
+    ['chatgpt.com', '/c/abc', ''],
+    ['chat.deepseek.com', '/', ''],
+    ['example.com', '/anything', 'q=1'],
+    ['www.claude.ai', '/chat/1', ''],
+  ] as const;
+
+  for (const [host, path, search] of allowed) {
+    it(`allows ${host}${path}`, () => {
+      expect(computePageAllowed(host, path, search)).toBe(true);
+    });
+  }
+});
+
+describe('computePageAllowed — Google hosts', () => {
+  it('allows AI Mode (udm=50)', () => {
+    expect(computePageAllowed('www.google.com', '/search', 'q=x&udm=50')).toBe(true);
+    expect(computePageAllowed('google.com', '/search', 'udm=50')).toBe(true);
+  });
+
+  it('blocks regular search (no udm)', () => {
+    expect(computePageAllowed('www.google.com', '/search', 'q=hello')).toBe(false);
+  });
+
+  it('blocks other udm values', () => {
+    expect(computePageAllowed('www.google.com', '/search', 'q=x&udm=14')).toBe(false);
+    expect(computePageAllowed('www.google.com', '/search', 'q=x&udm=')).toBe(false);
+  });
+
+  it('blocks non-search Google pages', () => {
+    expect(computePageAllowed('www.google.com', '/mail', '')).toBe(false);
+    expect(computePageAllowed('www.google.com', '/maps', '')).toBe(false);
+    expect(computePageAllowed('www.google.com', '/', '')).toBe(false);
+  });
+
+  it('blocks other Google subdomains', () => {
+    expect(computePageAllowed('mail.google.com', '/search', '')).toBe(false);
+    expect(computePageAllowed('docs.google.com', '/document/d/x', '')).toBe(false);
+  });
+
+  it('always allows Gemini', () => {
+    expect(computePageAllowed('gemini.google.com', '/app', '')).toBe(true);
+    expect(computePageAllowed('gemini.google.com', '/search', '')).toBe(true);
+  });
+
+  it('requires pathname exactly /search for search pages', () => {
+    expect(computePageAllowed('www.google.com', '/searches', 'udm=50')).toBe(false);
   });
 });

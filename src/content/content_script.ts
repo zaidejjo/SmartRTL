@@ -5,15 +5,24 @@
 
 /// <reference types="chrome" />
 
-import { computeDirection } from './rtl-logic';
-import type { DirectionMode } from '../types/storage';
+import { computeDirection, computePageAllowed } from './rtl-logic';
+import type { DirectionMode, SmartRtlMessage } from '../types/storage';
 import type { DirectionStyle } from '../types/content';
 
 let currentMode: DirectionMode = 'auto';
 let isEnabled = true;
 
-const LEAF_TEXT_SELECTOR = 'p, li, h1, h2, h3, h4, h5, h6, div, span, section, article, textarea, [contenteditable="true"]';
+const LEAF_TEXT_SELECTOR = 'p, li, h1, h2, h3, h4, h5, h6, div, span, section, article, td, th, textarea, [contenteditable="true"]';
 const EXCLUDE_SELECTOR = 'pre, code, kbd, samp, button, svg, img, [role="button"], [class*="button"], [class*="icon"]';
+
+const isGoogleHost =
+  location.hostname === 'google.com' ||
+  location.hostname === 'www.google.com' ||
+  location.hostname.endsWith('.google.com');
+
+const isGoogleSearch = isGoogleHost && location.pathname === '/search' && location.hostname !== 'gemini.google.com';
+
+let pageAllowed = computePageAllowed(location.hostname, location.pathname, location.search);
 
 function isExcluded(node: Node): boolean {
   if (!node || node.nodeType !== Node.ELEMENT_NODE) return true;
@@ -41,7 +50,7 @@ function processElement(el: Element) {
     ? (el as HTMLTextAreaElement).value || (el as HTMLElement).textContent || ''
     : (el as HTMLElement).textContent || '';
 
-  const style = computeDirection(text, currentMode, isEnabled);
+  const style = computeDirection(text, currentMode, isEnabled && pageAllowed);
   applyDirection(el, style, isInput);
 }
 
@@ -53,18 +62,22 @@ function scanAndApply() {
 }
 
 const observer = new MutationObserver((mutations: MutationRecord[]) => {
-  if (!isEnabled) return;
+  if (!isEnabled || !pageAllowed) return;
   for (let m = 0; m < mutations.length; m++) {
     const mut = mutations[m];
 
     if (mut.type === 'characterData' && mut.target && mut.target.parentNode) {
-      const parentEl = mut.target.parentNode;
-      if (
-        parentEl.nodeType === Node.ELEMENT_NODE &&
-        (parentEl as Element).matches &&
-        (parentEl as Element).matches(LEAF_TEXT_SELECTOR)
-      ) {
-        processElement(parentEl as Element);
+      // Walk up to the nearest processable ancestor: streaming text often lands
+      // inside strong/mark/td/a which are not in LEAF_TEXT_SELECTOR (verified:
+      // 42/137 text nodes on a real Google AI response).
+      let el: Element | null = mut.target.parentNode as Element | null;
+      for (let i = 0; el && i < 5; i++) {
+        if (el.nodeType !== Node.ELEMENT_NODE) break;
+        if (el.matches(LEAF_TEXT_SELECTOR)) {
+          processElement(el);
+          break;
+        }
+        el = el.parentElement;
       }
     }
 
@@ -93,7 +106,7 @@ function startObserving() {
 }
 
 document.addEventListener('input', (e: Event) => {
-  if (!isEnabled) return;
+  if (!isEnabled || !pageAllowed) return;
   const target = e.target as Element | null;
   if (target && target.nodeType === Node.ELEMENT_NODE) {
     const el = target as Element;
@@ -104,7 +117,7 @@ document.addEventListener('input', (e: Event) => {
 }, true);
 
 document.addEventListener('keyup', (e: Event) => {
-  if (!isEnabled) return;
+  if (!isEnabled || !pageAllowed) return;
   const target = e.target as Element | null;
   if (target && target.nodeType === Node.ELEMENT_NODE) {
     const el = target as Element;
@@ -125,7 +138,7 @@ function loadSettingsAndApply() {
         if (result.smartRtlMode) {
           currentMode = result.smartRtlMode;
         }
-        scanAndApply();
+        if (pageAllowed) scanAndApply();
       }
     );
 
@@ -138,11 +151,30 @@ function loadSettingsAndApply() {
           if (changes.smartRtlMode) {
             currentMode = changes.smartRtlMode.newValue as DirectionMode;
           }
-          scanAndApply();
+          if (pageAllowed) scanAndApply();
         }
       }
     );
+
+    // Popup → tab direct message: every click applies instantly, no storage-event race.
+    chrome.runtime.onMessage.addListener((msg: SmartRtlMessage | undefined) => {
+      if (msg?.type === 'smartrl-rescan') {
+        scanAndApply();
+      }
+    });
   }
+}
+
+// shortcut: polling (1s) instead of a pushState hook — content scripts can't
+// intercept page-world history calls; revisit only if Google ships SPA search→AI transitions.
+if (isGoogleSearch) {
+  setInterval(() => {
+    const now = computePageAllowed(location.hostname, location.pathname, location.search);
+    if (now !== pageAllowed) {
+      pageAllowed = now;
+      scanAndApply(); // applies on AI-mode entry, strips our styles on exit
+    }
+  }, 1000);
 }
 
 if (document.readyState === 'loading') {
@@ -156,5 +188,5 @@ if (document.readyState === 'loading') {
 }
 
 window.addEventListener('load', () => {
-  scanAndApply();
+  if (pageAllowed) scanAndApply();
 });
