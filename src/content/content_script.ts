@@ -5,24 +5,36 @@
 
 /// <reference types="chrome" />
 
-import { computeDirection, computePageAllowed } from './rtl-logic';
-import type { DirectionMode, SmartRtlMessage } from '../types/storage';
 import type { DirectionStyle } from '../types/content';
+import type { DirectionMode, SmartRtlMessage } from '../types/storage';
+import { computeDirection, computePageAllowed } from './rtl-logic';
 
 let currentMode: DirectionMode = 'auto';
 let isEnabled = true;
 
-const LEAF_TEXT_SELECTOR = 'p, li, h1, h2, h3, h4, h5, h6, div, span, section, article, td, th, textarea, [contenteditable="true"]';
-const EXCLUDE_SELECTOR = 'pre, code, kbd, samp, button, svg, img, [role="button"], [class*="button"], [class*="icon"]';
+const LEAF_TEXT_SELECTOR =
+  'p, li, h1, h2, h3, h4, h5, h6, div, span, section, article, td, th, textarea, [contenteditable="true"]';
+const EXCLUDE_SELECTOR =
+  'pre, code, kbd, samp, button, svg, img, [role="button"], [class*="button"], [class*="icon"]';
 
 const isGoogleHost =
   location.hostname === 'google.com' ||
   location.hostname === 'www.google.com' ||
   location.hostname.endsWith('.google.com');
 
-const isGoogleSearch = isGoogleHost && location.pathname === '/search' && location.hostname !== 'gemini.google.com';
+const isGoogleSearch =
+  isGoogleHost && location.pathname === '/search' && location.hostname !== 'gemini.google.com';
 
-let pageAllowed = computePageAllowed(location.hostname, location.pathname, location.search);
+let blockedSites: string[] = [];
+
+function computeCurrentAllowed(): boolean {
+  return (
+    computePageAllowed(location.hostname, location.pathname, location.search) &&
+    !blockedSites.includes(location.hostname)
+  );
+}
+
+let pageAllowed = computeCurrentAllowed();
 
 function isExcluded(node: Node): boolean {
   if (!node || node.nodeType !== Node.ELEMENT_NODE) return true;
@@ -66,9 +78,7 @@ function processElement(el: Element) {
   // stale inline style; harmless until a full rescan.
   if (!isInput && !hasDirectText(el)) return;
 
-  const text = isInput
-    ? (el as HTMLTextAreaElement).value || ''
-    : (el as HTMLElement).textContent || '';
+  const text = isInput ? (el as HTMLTextAreaElement).value || '' : (el as HTMLElement).textContent || '';
 
   const style = computeDirection(text, currentMode, isEnabled && pageAllowed);
   applyDirection(el, style, isInput);
@@ -106,7 +116,7 @@ const observer = new MutationObserver((mutations: MutationRecord[]) => {
       const node = mut.addedNodes[n];
       if (node.nodeType === Node.ELEMENT_NODE) {
         const el = node as Element;
-        if (el.matches && el.matches(LEAF_TEXT_SELECTOR)) {
+        if (el.matches?.(LEAF_TEXT_SELECTOR)) {
           processElement(el);
         }
         const children = el.querySelectorAll<Element>(LEAF_TEXT_SELECTOR);
@@ -122,39 +132,55 @@ function startObserving() {
   observer.observe(document.body, {
     childList: true,
     subtree: true,
-    characterData: true
+    characterData: true,
   });
 }
 
-document.addEventListener('input', (e: Event) => {
-  if (!isEnabled || !pageAllowed) return;
-  const target = e.target as Element | null;
-  if (target && target.nodeType === Node.ELEMENT_NODE && target.tagName === 'TEXTAREA') {
-    processElement(target as Element);
-  }
-}, true);
+document.addEventListener(
+  'input',
+  (e: Event) => {
+    if (!isEnabled || !pageAllowed) return;
+    const target = e.target as Element | null;
+    if (target && target.nodeType === Node.ELEMENT_NODE && target.tagName === 'TEXTAREA') {
+      processElement(target as Element);
+    }
+  },
+  true,
+);
 
-document.addEventListener('keyup', (e: Event) => {
-  if (!isEnabled || !pageAllowed) return;
-  const target = e.target as Element | null;
-  if (target && target.nodeType === Node.ELEMENT_NODE && target.tagName === 'TEXTAREA') {
-    processElement(target as Element);
-  }
-}, true);
+document.addEventListener(
+  'keyup',
+  (e: Event) => {
+    if (!isEnabled || !pageAllowed) return;
+    const target = e.target as Element | null;
+    if (target && target.nodeType === Node.ELEMENT_NODE && target.tagName === 'TEXTAREA') {
+      processElement(target as Element);
+    }
+  },
+  true,
+);
 
 function loadSettingsAndApply() {
   if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
     chrome.storage.local.get(
-      ['smartRtlEnabled', 'smartRtlMode'],
-      (result: { smartRtlEnabled?: boolean; smartRtlMode?: DirectionMode }) => {
+      ['smartRtlEnabled', 'smartRtlMode', 'smartRtlBlockedSites'],
+      (result: {
+        smartRtlEnabled?: boolean;
+        smartRtlMode?: DirectionMode;
+        smartRtlBlockedSites?: string[];
+      }) => {
         if (result.smartRtlEnabled !== undefined) {
           isEnabled = result.smartRtlEnabled;
         }
         if (result.smartRtlMode) {
           currentMode = result.smartRtlMode;
         }
+        if (result.smartRtlBlockedSites !== undefined) {
+          blockedSites = result.smartRtlBlockedSites;
+          pageAllowed = computeCurrentAllowed();
+        }
         if (pageAllowed) scanAndApply();
-      }
+      },
     );
 
     chrome.storage.onChanged.addListener(
@@ -166,9 +192,15 @@ function loadSettingsAndApply() {
           if (changes.smartRtlMode) {
             currentMode = changes.smartRtlMode.newValue as DirectionMode;
           }
+          if (changes.smartRtlBlockedSites) {
+            blockedSites = (changes.smartRtlBlockedSites.newValue as string[]) ?? [];
+            const wasAllowed = pageAllowed;
+            pageAllowed = computeCurrentAllowed();
+            if (pageAllowed !== wasAllowed) scanAndApply(); // strips on block, applies on unblock
+          }
           if (pageAllowed) scanAndApply();
         }
-      }
+      },
     );
 
     // Popup → tab direct message: every click applies instantly, no storage-event race.
@@ -184,7 +216,7 @@ function loadSettingsAndApply() {
 // intercept page-world history calls; revisit only if Google ships SPA search→AI transitions.
 if (isGoogleSearch) {
   setInterval(() => {
-    const now = computePageAllowed(location.hostname, location.pathname, location.search);
+    const now = computeCurrentAllowed();
     if (now !== pageAllowed) {
       pageAllowed = now;
       scanAndApply(); // applies on AI-mode entry, strips our styles on exit

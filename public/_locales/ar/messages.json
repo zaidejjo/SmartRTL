@@ -66,5 +66,25 @@
   "settingsSaved": {
     "message": "تم الحفظ",
     "description": "Saved toast notification"
+  },
+  "enabledOnThisSite": {
+    "message": "مفعّل على هذا الموقع",
+    "description": "Per-site enable/disable toggle label"
+  },
+  "pageActive": {
+    "message": "يعمل على هذه الصفحة",
+    "description": "Status: extension running on the current page"
+  },
+  "pageBlockedHere": {
+    "message": "معطّل على هذا الموقع",
+    "description": "Status: extension disabled for this site"
+  },
+  "pageGoogleSearch": {
+    "message": "غير مفعّل: وضع Google AI فقط",
+    "description": "Status: current page is regular Google search"
+  },
+  "pageUnsupported": {
+    "message": "غير مفعّل على هذه الصفحة",
+    "description": "Status: page is not covered by the extension"
   }
 }

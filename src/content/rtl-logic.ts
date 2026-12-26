@@ -3,21 +3,40 @@
  * Extracted from content_script.js so it can be unit tested without a DOM.
  */
 
-import type { DirectionMode } from '../types/storage';
 import type { DirectionStyle } from '../types/content';
+import type { DirectionMode } from '../types/storage';
 
 export const ARABIC_REGEX = /\p{Script=Arabic}/u;
 
 const CODE_PATTERNS: RegExp[] = [
   /\b(function|const|let|var|return|import|export|class|if|for|while|console\.log)\b/,
   /[{}()[\];=<>+\-*/!&|]/,
-  /^[a-zA-Z0-9_\-]+\s*[:=]\s*/,
-  /;$/
+  /^[a-zA-Z0-9_-]+\s*[:=]\s*/,
+  /;$/,
 ];
 
 export function containsArabic(text: unknown): text is string {
   if (!text || typeof text !== 'string') return false;
   return ARABIC_REGEX.test(text);
+}
+
+const ANY_LETTER_REGEX = /\p{L}/gu;
+
+/**
+ * Auto-mode direction decision: RTL only when Arabic DOMINATES the text.
+ * Counting only letters (digits, punctuation, emoji, ZWJ/RLM excluded) —
+ * a single Arabic word must not flip an English paragraph.
+ * Threshold: Arabic >= 30% of letters.
+ */
+export function isArabicDominant(text: unknown): boolean {
+  if (!text || typeof text !== 'string') return false;
+  const letters = text.match(ANY_LETTER_REGEX);
+  if (!letters || letters.length === 0) return false;
+  let arabic = 0;
+  for (const ch of letters) {
+    if (ARABIC_REGEX.test(ch)) arabic++;
+  }
+  return arabic / letters.length >= 0.3;
 }
 
 export function isCodeSnippet(text: unknown): text is string {
@@ -39,11 +58,7 @@ export function isCodeSnippet(text: unknown): text is string {
  * @param mode - 'auto' | 'force-rtl' | 'force-ltr'
  * @param isEnabled - master on/off
  */
-export function computeDirection(
-  text: string,
-  mode: DirectionMode,
-  isEnabled: boolean
-): DirectionStyle {
+export function computeDirection(text: string, mode: DirectionMode, isEnabled: boolean): DirectionStyle {
   // Disabled → reset to default
   if (!isEnabled) {
     return { direction: '', textAlign: '', dir: null };
@@ -62,8 +77,8 @@ export function computeDirection(
     return { direction: 'ltr', textAlign: 'left', dir: 'ltr' };
   }
 
-  // auto mode
-  if (containsArabic(text)) {
+  // auto mode: Arabic must dominate (ratio >= 30% of letters)
+  if (isArabicDominant(text)) {
     return { direction: 'rtl', textAlign: 'right', dir: 'rtl' };
   }
 
@@ -76,15 +91,9 @@ export function computeDirection(
  * regular search has no `udm=50`. The "AI Mode conversation" h1 on regular
  * search is a hidden 0×0 screen-reader artifact (class bNg8Rb), not content.
  */
-export function computePageAllowed(
-  hostname: string,
-  pathname: string,
-  search: string
-): boolean {
+export function computePageAllowed(hostname: string, pathname: string, search: string): boolean {
   const isGoogle =
-    hostname === 'google.com' ||
-    hostname === 'www.google.com' ||
-    hostname.endsWith('.google.com');
+    hostname === 'google.com' || hostname === 'www.google.com' || hostname.endsWith('.google.com');
   if (!isGoogle) return true; // non-Google hosts: always allowed
   if (hostname === 'gemini.google.com') return true; // Gemini app: always allowed
   // Other google.com pages (mail, drive, docs, maps...): blocked,

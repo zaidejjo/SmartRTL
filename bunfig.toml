@@ -1,0 +1,3 @@
+# Unit tests live in src/; tests/e2e belongs to Playwright (bun run e2e).
+[test]
+root = "./src"

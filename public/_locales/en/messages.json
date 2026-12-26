@@ -66,5 +66,25 @@
   "settingsSaved": {
     "message": "Saved",
     "description": "Saved toast notification"
+  },
+  "enabledOnThisSite": {
+    "message": "Enabled on this site",
+    "description": "Per-site enable/disable toggle label"
+  },
+  "pageActive": {
+    "message": "Active on this page",
+    "description": "Status: extension running on the current page"
+  },
+  "pageBlockedHere": {
+    "message": "Disabled on this site",
+    "description": "Status: extension disabled for this site"
+  },
+  "pageGoogleSearch": {
+    "message": "Inactive: Google AI Mode only",
+    "description": "Status: current page is regular Google search"
+  },
+  "pageUnsupported": {
+    "message": "Not active on this page",
+    "description": "Status: page is not covered by the extension"
   }
 }
