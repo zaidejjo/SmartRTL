@@ -1,113 +1,154 @@
+/**
+ * SmartRTL icon generator.
+ * Renders at 4x and box-downsamples for smooth anti-aliased icons:
+ * rounded-square gradient background + crisp double-headed arrow.
+ * No dependencies — PNG encoded by hand (zlib + CRC from node stdlib).
+ */
 import fs from 'fs';
 import path from 'path';
 import zlib from 'zlib';
 
-function createPNG(size, primaryColor, textColor) {
-  // Simple PNG encoder
-  const width = size;
-  const height = size;
-  const rawData = Buffer.alloc(height * (1 + width * 4));
+// ---- drawing -------------------------------------------------------------
+// All drawing happens in a supersampled coordinate space (SS x SS).
 
-  for (let y = 0; y < height; y++) {
-    const rowOffset = y * (1 + width * 4);
-    rawData[rowOffset] = 0; // Filter type 0 (None)
-    for (let x = 0; x < width; x++) {
-      const pixelOffset = rowOffset + 1 + x * 4;
-      
-      // Draw rounded rect background
-      const radius = Math.floor(size * 0.2);
-      const isCorner = (x < radius || x >= width - radius) && (y < radius || y >= height - radius);
-      let inBackground = true;
-      if (isCorner) {
-        const cx = x < radius ? radius : width - radius - 1;
-        const cy = y < radius ? radius : height - radius - 1;
-        const dist = Math.sqrt((x - cx) ** 2 + (y - cy) ** 2);
-        if (dist > radius) inBackground = false;
+function draw(size, primary, secondary, arrowColor) {
+  const SS = 4; // supersample factor
+  const W = size * SS;
+  const img = new Float64Array(W * W * 4); // straight RGBA buffer
+  const radius = Math.round(W * 0.22);
+
+  const insideRounded = (x, y) => {
+    const r = radius;
+    // central cross: always inside
+    if ((x >= r && x < W - r) || (y >= r && y < W - r)) return true;
+    // four corner squares: circle test around the corner center
+    const cx = x < r ? r : W - 1 - r;
+    const cy = y < r ? r : W - 1 - r;
+    const dx = Math.abs(x - cx);
+    const dy = Math.abs(y - cy);
+    return dx * dx + dy * dy <= r * r;
+  };
+
+  // Geometry of the double-headed arrow, in fractions of W.
+  const shaftY0 = 0.42;
+  const shaftY1 = 0.58;
+  const shaftX0 = 0.2;
+  const shaftX1 = 0.8;
+  const headW = 0.14; // head width along x
+  const headH = 0.28; // head height along y
+
+  const inArrow = (x, y) => {
+    const fy = y / W;
+    const fx = x / W;
+    const inShaft = fy >= shaftY0 && fy <= shaftY1 && fx >= shaftX0 && fx <= shaftX1;
+    // left head: triangle pointing left, centered at (shaftX0, 0.5)
+    const inLeftHead =
+      fx >= shaftX0 - headW &&
+      fx <= shaftX0 &&
+      Math.abs(fy - 0.5) <= (headH / 2) * (1 - (shaftX0 - fx) / headW);
+    // right head: triangle pointing right, centered at (shaftX1, 0.5)
+    const inRightHead =
+      fx >= shaftX1 &&
+      fx <= shaftX1 + headW &&
+      Math.abs(fy - 0.5) <= (headH / 2) * (1 - (fx - shaftX1) / headW);
+    return inShaft || inLeftHead || inRightHead;
+  };
+
+  for (let y = 0; y < W; y++) {
+    for (let x = 0; x < W; x++) {
+      const i = (y * W + x) * 4;
+      if (!insideRounded(x, y)) continue; // leave transparent
+      // vertical gradient primary -> secondary
+      const t = y / (W - 1);
+      img[i] = primary[0] + (secondary[0] - primary[0]) * t;
+      img[i + 1] = primary[1] + (secondary[1] - primary[1]) * t;
+      img[i + 2] = primary[2] + (secondary[2] - primary[2]) * t;
+      img[i + 3] = 255;
+      if (inArrow(x, y)) {
+        img[i] = arrowColor[0];
+        img[i + 1] = arrowColor[1];
+        img[i + 2] = arrowColor[2];
+        img[i + 3] = 255;
       }
+    }
+  }
 
-      // Draw text "RTL" or symbol arrows in center
-      const inArrow = (y >= Math.floor(height * 0.35) && y <= Math.floor(height * 0.65)) &&
-                      (x >= Math.floor(width * 0.2) && x <= Math.floor(width * 0.8));
-
-      if (inBackground) {
-        if (inArrow && size >= 32) {
-          rawData[pixelOffset] = textColor[0];     // R
-          rawData[pixelOffset + 1] = textColor[1]; // G
-          rawData[pixelOffset + 2] = textColor[2]; // B
-          rawData[pixelOffset + 3] = 255;          // A
-        } else {
-          rawData[pixelOffset] = primaryColor[0];     // R
-          rawData[pixelOffset + 1] = primaryColor[1]; // G
-          rawData[pixelOffset + 2] = primaryColor[2]; // B
-          rawData[pixelOffset + 3] = 255;             // A
+  // box downsample SS x SS -> 1 pixel
+  const out = Buffer.alloc(size * (1 + size * 4));
+  for (let y = 0; y < size; y++) {
+    const rowOff = y * (1 + size * 4);
+    out[rowOff] = 0; // filter none
+    for (let x = 0; x < size; x++) {
+      let r = 0,
+        g = 0,
+        b = 0,
+        a = 0;
+      for (let sy = 0; sy < SS; sy++) {
+        for (let sx = 0; sx < SS; sx++) {
+          const i = ((y * SS + sy) * W + x * SS + sx) * 4;
+          r += img[i];
+          g += img[i + 1];
+          b += img[i + 2];
+          a += img[i + 3];
         }
-      } else {
-        rawData[pixelOffset] = 0;
-        rawData[pixelOffset + 1] = 0;
-        rawData[pixelOffset + 2] = 0;
-        rawData[pixelOffset + 3] = 0;
       }
+      const n = SS * SS;
+      const o = rowOff + 1 + x * 4;
+      out[o] = Math.round(r / n);
+      out[o + 1] = Math.round(g / n);
+      out[o + 2] = Math.round(b / n);
+      out[o + 3] = Math.round(a / n);
     }
   }
-
-  const compressed = zlib.deflateSync(rawData);
-
-  function calcCRC(buf) {
-    let c = 0xffffffff;
-    const table = new Uint32Array(256);
-    for (let n = 0; n < 256; n++) {
-      let k = n;
-      for (let m = 0; m < 8; m++) {
-        if (k & 1) k = 0xedb88320 ^ (k >>> 1);
-        else k = k >>> 1;
-      }
-      table[n] = k;
-    }
-    for (let i = 0; i < buf.length; i++) {
-      c = table[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
-    }
-    return (c ^ 0xffffffff) >>> 0;
-  }
-
-  function makeChunk(type, data) {
-    const len = Buffer.alloc(4);
-    len.writeUInt32BE(data.length, 0);
-    const typeBuf = Buffer.from(type);
-    const crcBuf = Buffer.alloc(4);
-    const crcVal = calcCRC(Buffer.concat([typeBuf, data]));
-    crcBuf.writeUInt32BE(crcVal, 0);
-    return Buffer.concat([len, typeBuf, data, crcBuf]);
-  }
-
-  const header = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
-  
-  const ihdr = Buffer.alloc(13);
-  ihdr.writeUInt32BE(width, 0);
-  ihdr.writeUInt32BE(height, 4);
-  ihdr[8] = 8; // Bit depth
-  ihdr[9] = 6; // Color type 6 (RGBA)
-  ihdr[10] = 0; // Compression
-  ihdr[11] = 0; // Filter
-  ihdr[12] = 0; // Interlace
-
-  const ihdrChunk = makeChunk('IHDR', ihdr);
-  const idatChunk = makeChunk('IDAT', compressed);
-  const iendChunk = makeChunk('IEND', Buffer.alloc(0));
-
-  return Buffer.concat([header, ihdrChunk, idatChunk, iendChunk]);
+  return out;
 }
+
+// ---- PNG encoding ---------------------------------------------------------
+
+function crc32(buf) {
+  let c = 0xffffffff;
+  for (let i = 0; i < buf.length; i++) {
+    c ^= buf[i];
+    for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (0xedb88320 & -(c & 1));
+  }
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+function chunk(type, data) {
+  const len = Buffer.alloc(4);
+  len.writeUInt32BE(data.length, 0);
+  const body = Buffer.concat([Buffer.from(type), data]);
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(crc32(body), 0);
+  return Buffer.concat([len, body, crc]);
+}
+
+function encodePNG(raw, size) {
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(size, 0);
+  ihdr.writeUInt32BE(size, 4);
+  ihdr[8] = 8; // bit depth
+  ihdr[9] = 6; // RGBA
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    chunk('IHDR', ihdr),
+    chunk('IDAT', zlib.deflateSync(raw)),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
+}
+
+// ---- run -------------------------------------------------------------------
 
 const iconsDir = path.resolve('public/icons');
-if (!fs.existsSync(iconsDir)) {
-  fs.mkdirSync(iconsDir, { recursive: true });
-}
+fs.mkdirSync(iconsDir, { recursive: true });
 
-// Brand color: #4F46E5 (Indigo 600), White text #FFFFFF
+// Indigo 600 -> Indigo 400 gradient, white arrow
 const primary = [79, 70, 229];
-const text = [255, 255, 255];
+const secondary = [129, 140, 248];
+const arrow = [255, 255, 255];
 
-[16, 48, 128].forEach(size => {
-  const iconBuffer = createPNG(size, primary, text);
-  fs.writeFileSync(path.join(iconsDir, `icon${size}.png`), iconBuffer);
-  console.log(`Generated icon${size}.png`);
-});
+for (const size of [16, 48, 64, 128]) {
+  const png = encodePNG(draw(size, primary, secondary, arrow), size);
+  fs.writeFileSync(path.join(iconsDir, `icon${size}.png`), png);
+  console.log(`icon${size}.png (${size}x${size})`);
+}

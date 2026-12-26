@@ -9,6 +9,7 @@ export const STORAGE_KEYS = {
   mode: 'smartRtlMode',
   theme: 'smartRtlTheme',
   lang: 'smartRtlLang',
+  blockedSites: 'smartRtlBlockedSites',
 } as const;
 
 export type DirectionMode = 'auto' | 'force-rtl' | 'force-ltr';
@@ -19,6 +20,7 @@ export interface SmartRTLStorage {
   smartRtlMode?: DirectionMode;
   smartRtlTheme?: Theme;
   smartRtlLang?: string;
+  smartRtlBlockedSites?: string[];
 }
 
 /** Popup → content script message: re-apply settings on the active tab now. */

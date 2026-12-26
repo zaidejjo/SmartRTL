@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>SmartRTL E2E Fixture</title>
+  <style>
+    /* Layout via stylesheet, NOT inline styles: any style attribute in the DOM
+       then comes from the extension under test. */
+    .app { display: flex; min-height: 400px; }
+    .sidebar { width: 220px; background: #eee; }
+    .msg { padding: 8px; margin: 4px 0; }
+    .chat-input { width: 80%; height: 60px; }
+  </style>
+</head>
+<body>
+  <!-- Mimics an AI chat app: sidebar (pure container) + messages + input -->
+  <div class="app">
+    <div class="sidebar">
+      <nav>
+        <a href="#">محادثة تجريبية الأولى</a>
+        <a href="#">محادثة تجريبية الثانية</a>
+      </nav>
+    </div>
+    <main class="chat">
+      <div class="msg msg-arabic">مرحبا بك في هذه المحادثة الطويلة جدا اليوم</div>
+      <div class="msg msg-english">Hello world this is an English paragraph for testing</div>
+      <pre><code class="code-sample">const greeting = 'hello world';</code></pre>
+      <div class="stream">مقدمة الفقرة: <strong></strong></div>
+      <textarea class="chat-input" placeholder="Ask anything"></textarea>
+    </main>
+  </div>
+</body>
+</html>

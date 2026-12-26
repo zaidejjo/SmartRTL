@@ -1,11 +1,12 @@
-import { describe, it, expect } from 'bun:test';
+import { describe, expect, it } from 'bun:test';
+import type { DirectionMode } from '../types/storage';
 import {
   computeDirection,
-  isCodeSnippet,
-  containsArabic,
   computePageAllowed,
+  containsArabic,
+  isArabicDominant,
+  isCodeSnippet,
 } from './rtl-logic';
-import type { DirectionMode } from '../types/storage';
 
 /* ------------------------------------------------------------------ */
 /* containsArabic                                                     */
@@ -169,22 +170,73 @@ describe('containsArabic — false positives to avoid', () => {
 });
 
 /* ------------------------------------------------------------------ */
-/* isCodeSnippet                                                      */
+/* isArabicDominant                                                   */
 /* ------------------------------------------------------------------ */
 
+describe('isArabicDominant — ratio-based auto-mode decision', () => {
+  it('pure Arabic → true', () => {
+    expect(isArabicDominant('مرحبا بك في العالم')).toBe(true);
+    expect(isArabicDominant('اللغة العربية')).toBe(true);
+  });
+
+  it('pure English → false', () => {
+    expect(isArabicDominant('Hello world')).toBe(false);
+    expect(isArabicDominant('The quick brown fox jumps')).toBe(false);
+  });
+
+  it('non-string / empty → false', () => {
+    expect(isArabicDominant(null)).toBe(false);
+    expect(isArabicDominant(undefined)).toBe(false);
+    expect(isArabicDominant(123)).toBe(false);
+    expect(isArabicDominant('')).toBe(false);
+    expect(isArabicDominant('   ')).toBe(false);
+  });
+
+  it('no letters at all (digits/punctuation/emoji) → false', () => {
+    expect(isArabicDominant('12345')).toBe(false);
+    expect(isArabicDominant('.,!?;:')).toBe(false);
+    expect(isArabicDominant('😀🚀🎉')).toBe(false);
+  });
+
+  it('Arabic-Indic digits only → false (digits are not letters)', () => {
+    expect(isArabicDominant('١٢٣')).toBe(false);
+  });
+
+  it('Arabic + digits → true (letters decide)', () => {
+    expect(isArabicDominant('الرقم 123')).toBe(true);
+    expect(isArabicDominant('الرقم ١٢٣')).toBe(true);
+  });
+
+  it('one Arabic word in a short English sentence → false (< 30%)', () => {
+    expect(isArabicDominant('Use مرحبا sparingly here')).toBe(false);
+  });
+
+  it('short mixed with ~1/3 Arabic → true (>= 30%)', () => {
+    // letters: مرحبا (5) vs Hello world (10) → 5/15 = 33%
+    expect(isArabicDominant('Hello مرحبا world')).toBe(true);
+  });
+
+  it('Arabic-dominant mixed with English → true', () => {
+    expect(isArabicDominant('نستخدم GitHub في مشروعنا اليوم')).toBe(true);
+    expect(isArabicDominant('مرحبا my friend كيف حالك')).toBe(true);
+  });
+
+  it('English-dominant mixed with one Arabic word → false', () => {
+    expect(isArabicDominant('This sentence mentions العربية only once in many words')).toBe(false);
+  });
+
+  it('zero-width joiners do not count as letters', () => {
+    expect(isArabicDominant('م\u200Dر\u200Dح\u200Dب\u200Dا')).toBe(true);
+  });
+
+  it('RTL/LRM marks do not count as letters', () => {
+    expect(isArabicDominant('\u200FHello')).toBe(false);
+    expect(isArabicDominant('\u200Eمرحبا')).toBe(true);
+  });
+});
+
 describe('isCodeSnippet — null / non-string safety', () => {
-  const nonStrings = [
-    null,
-    undefined,
-    0,
-    1,
-    42,
-    true,
-    false,
-    [],
-    {},
-    () => {},
-  ];
+  const nonStrings = [null, undefined, 0, 1, 42, true, false, [], {}, () => {}];
 
   for (const value of nonStrings) {
     it(`returns false for ${String(value)}`, () => {
@@ -227,10 +279,7 @@ describe('isCodeSnippet — JavaScript / TypeScript', () => {
     it(`detects JS: "${sample}"`, () => {
       // 'try/catch' has no keyword in the heuristic list, so it falls to
       // symbol counting — adjust expectation if the heuristic changes
-      const expected =
-        sample === 'try { doWork(); } catch (e) { log(e); }'
-          ? false
-          : true;
+      const expected = sample !== 'try { doWork(); } catch (e) { log(e); }';
       expect(isCodeSnippet(sample)).toBe(expected);
     });
   }
@@ -600,8 +649,18 @@ describe('computeDirection — unicode edge cases', () => {
     expect(result.direction).toBe('rtl');
   });
 
-  it('Arabic-Indic digits only → rtl (Unicode classifies them as Arabic script)', () => {
+  it('Arabic-Indic digits only → ltr (digits are not letters; ratio rule)', () => {
     const result = computeDirection('١٢٣', 'auto', true);
+    expect(result.direction).toBe('ltr');
+  });
+
+  it('English paragraph with one Arabic word → ltr (ratio < 30%)', () => {
+    const result = computeDirection('This sentence mentions العربية only once', 'auto', true);
+    expect(result.direction).toBe('ltr');
+  });
+
+  it('Arabic-dominant mixed paragraph → rtl (ratio >= 30%)', () => {
+    const result = computeDirection('نستخدم GitHub في مشروعنا', 'auto', true);
     expect(result.direction).toBe('rtl');
   });
 

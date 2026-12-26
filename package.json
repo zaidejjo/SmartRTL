@@ -2,6 +2,8 @@
   "name": "smart-rtl",
   "version": "1.0.0",
   "devDependencies": {
+    "@biomejs/biome": "^2.6.12",
+    "@playwright/test": "^1.66.1",
     "@types/bun": "^1.5.0",
     "@types/chrome": "^0.3.10",
     "@types/node": "^26.6.12",
@@ -13,9 +15,12 @@
   "private": true,
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "vite build && vite build --config vite.content.config.js",
     "preview": "vite preview",
-    "test": "bun test"
+    "test": "bun test",
+    "e2e": "playwright test",
+    "lint": "biome check src scripts tests vite.config.js playwright.config.ts",
+    "typecheck": "tsc --noEmit"
   },
   "type": "module",
   "dependencies": {

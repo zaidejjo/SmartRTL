@@ -28,6 +28,26 @@
       </button>
     </div>
 
+    <!-- Current page status -->
+    <div class="page-status">
+      <span class="status-dot" :class="statusDotClass"></span>
+      <span class="status-text">{{ t(statusLabelKey) }}</span>
+    </div>
+
+    <!-- Per-site toggle (supported sites only) -->
+    <div v-if="siteRowVisible" class="site-row">
+      <label class="site-label">
+        <input
+          type="checkbox"
+          v-model="siteToggle"
+          class="site-checkbox"
+          @change="toggleSite"
+        />
+        <span>{{ t('enabledOnThisSite') }}</span>
+      </label>
+      <span class="site-host">{{ currentHost }}</span>
+    </div>
+
     <main class="main-content" :class="{ disabled: !isEnabled }">
       <div class="section-label">{{ t('directionMode') }}</div>
       <div class="segmented-control">
@@ -49,7 +69,7 @@
         <Code :size="12" stroke-width="2" class="info-icon" />
         <span>{{ t('codeProtection') }}</span>
       </div>
-      <div class="version">v1.0.0</div>
+      <div class="version">v{{ version }}</div>
     </footer>
 
     <div class="status-toast" :style="{ opacity: toastMessage ? 1 : 0 }">
@@ -59,50 +79,41 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue';
-import { ArrowLeftRight, Code, Sun, Moon, Power } from 'lucide-vue-next';
-import type { DirectionMode, Theme } from '../types/storage';
-import type { SmartRTLStorage } from '../types/storage';
+import { ArrowLeftRight, Code, Moon, Power, Sun } from 'lucide-vue-next';
+import { computed, onMounted, ref } from 'vue';
+import arMessages from '../../public/_locales/ar/messages.json';
+// i18n single source: _locales feeds both the manifest and this popup.
+import enMessages from '../../public/_locales/en/messages.json';
+import { computePageAllowed } from '../content/rtl-logic';
+import type { DirectionMode, SmartRTLStorage, Theme } from '../types/storage';
+
+type LocaleMessages = Record<string, { message: string }>;
+
+function flatten(msgs: LocaleMessages): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [key, value] of Object.entries(msgs)) out[key] = value.message;
+  return out;
+}
+
+const dict: Record<'en' | 'ar', Record<string, string>> = {
+  en: flatten(enMessages),
+  ar: flatten(arMessages),
+};
 
 const uiLang = ref<'en' | 'ar'>('en');
 const theme = ref<Theme>('dark');
 const isEnabled = ref<boolean>(true);
 
+// Version from the manifest — single source of truth.
+const version =
+  typeof chrome !== 'undefined' && chrome.runtime?.getManifest ? chrome.runtime.getManifest().version : 'dev';
+
 const themeClass = computed(() => {
   return theme.value === 'dark' ? 'theme-dark' : 'theme-light';
 });
 
-type Dict = Record<'en' | 'ar', Record<string, string>>;
-
-const dict: Dict = {
-  en: {
-    extName: 'SmartRTL',
-    extensionStatus: 'Status',
-    statusEnabled: 'Enabled',
-    statusDisabled: 'Disabled',
-    directionMode: 'Direction Mode',
-    autoDetect: 'Auto',
-    forceRtl: 'Force RTL',
-    forceLtr: 'Force LTR',
-    codeProtection: 'Code blocks locked to LTR',
-    settingsSaved: 'Saved'
-  },
-  ar: {
-    extName: 'SmartRTL',
-    extensionStatus: 'الحالة',
-    statusEnabled: 'مفعل',
-    statusDisabled: 'معطل',
-    directionMode: 'وضع الاتجاه',
-    autoDetect: 'تلقائي',
-    forceRtl: 'فرض RTL',
-    forceLtr: 'فرض LTR',
-    codeProtection: 'تم قفل الأكواد لليسار',
-    settingsSaved: 'تم الحفظ'
-  }
-};
-
 function t(key: string): string {
-  return dict[uiLang.value]?.[key] || dict['en'][key] || key;
+  return dict[uiLang.value]?.[key] || dict.en[key] || key;
 }
 
 type Mode = { id: DirectionMode; labelKey: string };
@@ -110,7 +121,7 @@ type Mode = { id: DirectionMode; labelKey: string };
 const modes: Mode[] = [
   { id: 'auto', labelKey: 'autoDetect' },
   { id: 'force-rtl', labelKey: 'forceRtl' },
-  { id: 'force-ltr', labelKey: 'forceLtr' }
+  { id: 'force-ltr', labelKey: 'forceLtr' },
 ];
 
 const currentMode = ref<DirectionMode>('auto');
@@ -125,21 +136,118 @@ function showToast(msg: string) {
   }, 1500);
 }
 
+// ---- Page status & per-site toggle ----------------------------------------
+
+type PageStatus = 'active' | 'blocked' | 'google-search' | 'unsupported';
+
+const pageStatus = ref<PageStatus>('unsupported');
+const currentHost = ref('');
+const siteToggle = ref(true);
+let blockedSitesList: string[] = [];
+
+const manifestHosts: string[] =
+  typeof chrome !== 'undefined' && chrome.runtime?.getManifest
+    ? (chrome.runtime.getManifest().content_scripts?.[0]?.matches ?? [])
+        .map((pattern: string) => {
+          const m = pattern.match(/^\*:\/\/(?:\*\.)?([^/]+)/);
+          return m ? m[1] : '';
+        })
+        .filter(Boolean)
+    : [];
+
+const statusLabelKey = computed<string>(() => {
+  const map: Record<PageStatus, string> = {
+    active: 'pageActive',
+    blocked: 'pageBlockedHere',
+    'google-search': 'pageGoogleSearch',
+    unsupported: 'pageUnsupported',
+  };
+  return map[pageStatus.value];
+});
+
+const statusDotClass = computed<string>(() => {
+  if (pageStatus.value === 'active') return 'dot-active';
+  if (pageStatus.value === 'blocked') return 'dot-blocked';
+  return 'dot-muted';
+});
+
+const siteRowVisible = computed<boolean>(() => {
+  return pageStatus.value === 'active' || pageStatus.value === 'blocked';
+});
+
+function computePageStatus(url: string | undefined): void {
+  if (!url) {
+    pageStatus.value = 'unsupported';
+    return;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    pageStatus.value = 'unsupported';
+    return;
+  }
+  const host = parsed.hostname;
+  currentHost.value = host;
+  if (!manifestHosts.some((h) => host === h || host.endsWith(`.${h}`))) {
+    pageStatus.value = 'unsupported';
+    return;
+  }
+  if (blockedSitesList.includes(host)) {
+    siteToggle.value = false;
+    pageStatus.value = 'blocked';
+    return;
+  }
+  siteToggle.value = true;
+  if (!computePageAllowed(host, parsed.pathname, parsed.search)) {
+    pageStatus.value = 'google-search'; // only Google regular search lands here
+    return;
+  }
+  pageStatus.value = 'active';
+}
+
+function queryActivePageStatus() {
+  if (typeof chrome === 'undefined' || !chrome.tabs) return;
+  chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+    computePageStatus(tabs[0]?.url);
+  });
+}
+
+function toggleSite() {
+  if (!currentHost.value) return;
+  const blocked = new Set(blockedSitesList);
+  if (siteToggle.value) {
+    blocked.delete(currentHost.value);
+    pageStatus.value = 'active';
+  } else {
+    blocked.add(currentHost.value);
+    pageStatus.value = 'blocked';
+  }
+  blockedSitesList = Array.from(blocked);
+  if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+    chrome.storage.local.set({ smartRtlBlockedSites: blockedSitesList });
+  }
+  notifyActiveTab();
+}
+
+// ---------------------------------------------------------------------------
+
 onMounted(() => {
   if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
     chrome.storage.local.get(
-      ['smartRtlEnabled', 'smartRtlMode', 'smartRtlTheme'],
+      ['smartRtlEnabled', 'smartRtlMode', 'smartRtlTheme', 'smartRtlLang', 'smartRtlBlockedSites'],
       (result: SmartRTLStorage) => {
         if (result.smartRtlEnabled !== undefined) isEnabled.value = result.smartRtlEnabled;
         if (result.smartRtlMode) currentMode.value = result.smartRtlMode;
+        if (result.smartRtlLang === 'en' || result.smartRtlLang === 'ar') uiLang.value = result.smartRtlLang;
+        blockedSitesList = result.smartRtlBlockedSites ?? [];
         if (result.smartRtlTheme) {
           theme.value = result.smartRtlTheme;
-        } else {
-          if (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) {
-            theme.value = 'light';
-          }
+        } else if (window.matchMedia?.('(prefers-color-scheme: light)').matches) {
+          theme.value = 'light';
         }
-      }
+        queryActivePageStatus();
+      },
     );
   }
 });
@@ -178,6 +286,9 @@ function toggleTheme() {
 
 function changeLanguage(lang: 'en' | 'ar') {
   uiLang.value = lang;
+  if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+    chrome.storage.local.set({ smartRtlLang: lang });
+  }
 }
 
 function selectMode(modeId: DirectionMode) {
@@ -333,6 +444,69 @@ body {
   background: var(--accent-bg);
   color: var(--accent-text);
   border-color: var(--accent-bg);
+}
+
+.page-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
+.status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.status-dot.dot-active {
+  background-color: #22c55e;
+}
+
+.status-dot.dot-blocked {
+  background-color: #ef4444;
+}
+
+.status-dot.dot-muted {
+  background-color: var(--text-muted);
+}
+
+.site-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  background-color: var(--card-bg);
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  padding: 7px 10px;
+  font-size: 11px;
+}
+
+.site-label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.site-checkbox {
+  accent-color: var(--accent-bg);
+  cursor: pointer;
+}
+
+.site-host {
+  font-size: 9px;
+  color: var(--text-muted);
+  font-family: monospace;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 130px;
 }
 
 .main-content {
