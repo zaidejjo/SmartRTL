@@ -20,23 +20,33 @@ export function containsArabic(text: unknown): text is string {
   return ARABIC_REGEX.test(text);
 }
 
-const ANY_LETTER_REGEX = /\p{L}/gu;
+// Arabic letters only (hamza..yaa): bidi-strong, excludes Arabic-Indic digits and marks.
+const ARABIC_LETTER_REGEX = /[\u0621-\u064A]/;
+const LATIN_LETTER_REGEX = /\p{Script=Latin}/u;
+const ALNUM_REGEX = /[\p{L}\p{N}]/gu;
 
 /**
- * Auto-mode direction decision: RTL only when Arabic DOMINATES the text.
- * Counting only letters (digits, punctuation, emoji, ZWJ/RLM excluded) —
- * a single Arabic word must not flip an English paragraph.
- * Threshold: Arabic >= 30% of letters.
+ * Auto-mode direction decision (dir=auto semantics):
+ * 1. First strong character wins — an Arabic-led line reads as Arabic even
+ *    when it embeds long English words ("إصلاح Quickshell وKitty").
+ * 2. Otherwise fall back to an alnum ratio: Arabic >= 30% of letters+digits.
+ *    Digits count toward the denominator so math/terminal lines don't flip
+ *    RTL on a trailing Arabic word ("x^30 - 30*x^29 … لا حلول").
+ * shortcut: Persian/Urdu letters outside 0621–064A fall through to the ratio.
  */
 export function isArabicDominant(text: unknown): boolean {
   if (!text || typeof text !== 'string') return false;
-  const letters = text.match(ANY_LETTER_REGEX);
-  if (!letters || letters.length === 0) return false;
-  let arabic = 0;
-  for (const ch of letters) {
-    if (ARABIC_REGEX.test(ch)) arabic++;
+  for (const ch of text) {
+    if (ARABIC_LETTER_REGEX.test(ch)) return true;
+    if (LATIN_LETTER_REGEX.test(ch)) break;
   }
-  return arabic / letters.length >= 0.3;
+  const alnum = text.match(ALNUM_REGEX);
+  if (!alnum || alnum.length === 0) return false;
+  let arabic = 0;
+  for (const ch of alnum) {
+    if (ARABIC_LETTER_REGEX.test(ch)) arabic++;
+  }
+  return arabic / alnum.length >= 0.3;
 }
 
 export function isCodeSnippet(text: unknown): text is string {

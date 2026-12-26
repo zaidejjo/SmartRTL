@@ -24,6 +24,10 @@
     <main class="chat">
       <div class="msg msg-arabic">مرحبا بك في هذه المحادثة الطويلة جدا اليوم</div>
       <div class="msg msg-english">Hello world this is an English paragraph for testing</div>
+      <!-- dir=auto semantics: Arabic-led with long English words reads as Arabic -->
+      <div class="msg msg-arabic-led">إصلاح Quickshell وKitty</div>
+      <!-- digit-heavy math with Arabic tail must NOT flip RTL -->
+      <div class="msg msg-math">x^30 - 30*x^29 + 435*x^28 - 4060*x^27 1. x = 0.49238 لا حلول</div>
       <pre><code class="code-sample">const greeting = 'hello world';</code></pre>
       <div class="stream">مقدمة الفقرة: <strong></strong></div>
       <textarea class="chat-input" placeholder="Ask anything"></textarea>
