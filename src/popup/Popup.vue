@@ -144,12 +144,26 @@ onMounted(() => {
   }
 });
 
+// Popup → content script direct message: applies instantly on the active tab,
+// no storage-event race.
+function notifyActiveTab() {
+  if (typeof chrome === 'undefined' || !chrome.tabs) return;
+  chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+    const tabId = tabs[0]?.id;
+    if (tabId == null) return;
+    chrome.tabs.sendMessage(tabId, { type: 'smartrl-rescan' }, () => {
+      void chrome.runtime.lastError; // no receiver (chrome:// pages) — ignore
+    });
+  });
+}
+
 function toggleEnabled() {
   isEnabled.value = !isEnabled.value;
   if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
     chrome.storage.local.set({ smartRtlEnabled: isEnabled.value }, () => {
       showToast(t('settingsSaved'));
     });
+    notifyActiveTab();
   } else {
     showToast(t('settingsSaved'));
   }
@@ -173,6 +187,7 @@ function selectMode(modeId: DirectionMode) {
     chrome.storage.local.set({ smartRtlMode: modeId }, () => {
       showToast(t('settingsSaved'));
     });
+    notifyActiveTab();
   } else {
     showToast(t('settingsSaved'));
   }

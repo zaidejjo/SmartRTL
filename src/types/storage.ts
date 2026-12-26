@@ -20,3 +20,6 @@ export interface SmartRTLStorage {
   smartRtlTheme?: Theme;
   smartRtlLang?: string;
 }
+
+/** Popup → content script message: re-apply settings on the active tab now. */
+export type SmartRtlMessage = { type: 'smartrl-rescan' };
