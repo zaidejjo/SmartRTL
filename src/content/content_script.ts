@@ -43,11 +43,17 @@ function applyDirection(el: Element, style: DirectionStyle, isInput: boolean) {
 
 function processElement(el: Element) {
   if (!el || el.nodeType !== Node.ELEMENT_NODE) return;
+  // Contenteditable editors (ProseMirror/Quill) handle bidi natively per
+  // paragraph — they set dir themselves. Forcing direction/text-align on them
+  // or their children pushes text out of the input's native flush-left
+  // layout (seen on Claude's prompt box). shortcut: revisit if a site ships
+  // a contenteditable with broken bidi.
+  if ((el as HTMLElement).isContentEditable) return;
   if (isExcluded(el)) return;
 
-  const isInput = el.tagName === 'TEXTAREA' || el.getAttribute('contenteditable') === 'true';
+  const isInput = el.tagName === 'TEXTAREA';
   const text = isInput
-    ? (el as HTMLTextAreaElement).value || (el as HTMLElement).textContent || ''
+    ? (el as HTMLTextAreaElement).value || ''
     : (el as HTMLElement).textContent || '';
 
   const style = computeDirection(text, currentMode, isEnabled && pageAllowed);
@@ -108,22 +114,16 @@ function startObserving() {
 document.addEventListener('input', (e: Event) => {
   if (!isEnabled || !pageAllowed) return;
   const target = e.target as Element | null;
-  if (target && target.nodeType === Node.ELEMENT_NODE) {
-    const el = target as Element;
-    if (el.tagName === 'TEXTAREA' || el.getAttribute('contenteditable') === 'true') {
-      processElement(el);
-    }
+  if (target && target.nodeType === Node.ELEMENT_NODE && target.tagName === 'TEXTAREA') {
+    processElement(target as Element);
   }
 }, true);
 
 document.addEventListener('keyup', (e: Event) => {
   if (!isEnabled || !pageAllowed) return;
   const target = e.target as Element | null;
-  if (target && target.nodeType === Node.ELEMENT_NODE) {
-    const el = target as Element;
-    if (el.tagName === 'TEXTAREA' || el.getAttribute('contenteditable') === 'true') {
-      processElement(el);
-    }
+  if (target && target.nodeType === Node.ELEMENT_NODE && target.tagName === 'TEXTAREA') {
+    processElement(target as Element);
   }
 }, true);
 
